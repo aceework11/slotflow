@@ -3,7 +3,7 @@ import { BookingFlow } from "@/components/booking-flow";
 import { dayKey } from "@/lib/utils";
 
 export const metadata = {
-  title: "Book an appointment — SlotFlow",
+  title: "Book an appointment · SlotFlow",
 };
 
 // Availability depends on the current time, so this page is always dynamic.

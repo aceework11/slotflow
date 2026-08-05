@@ -9,7 +9,7 @@ import { dayKey, formatMoney, formatTime } from "@/lib/utils";
 import { getService } from "@/lib/services";
 
 export const metadata = {
-  title: "Dashboard — SlotFlow",
+  title: "Dashboard · SlotFlow",
 };
 
 export const dynamic = "force-dynamic";

@@ -17,7 +17,7 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SlotFlow — AI booking desk",
+  title: "SlotFlow · AI booking desk",
   description:
     "Appointment scheduling with an AI intake agent, generated documents, and a live automation event log. A demo build by Acentra Automation.",
 };

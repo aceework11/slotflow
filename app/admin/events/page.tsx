@@ -8,7 +8,7 @@ import { formatStamp } from "@/lib/utils";
 import type { EventStatus } from "@/lib/types";
 
 export const metadata = {
-  title: "Automation events — SlotFlow",
+  title: "Automation events · SlotFlow",
 };
 
 export const dynamic = "force-dynamic";

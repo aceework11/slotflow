@@ -16,7 +16,7 @@ export async function generateMetadata({
   params: Promise<{ ref: string }>;
 }) {
   const { ref } = await params;
-  return { title: `Documents ${ref.toUpperCase()} — SlotFlow` };
+  return { title: `Documents ${ref.toUpperCase()} · SlotFlow` };
 }
 
 export default async function DocumentPage({

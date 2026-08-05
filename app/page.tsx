@@ -63,12 +63,11 @@ export default function HomePage() {
             <div>
               <Badge tone="accent">Portfolio demo</Badge>
               <h1 className="mt-4 max-w-2xl text-4xl font-semibold tracking-tight text-text sm:text-5xl">
-                An appointment desk that books, triages, and files the paperwork.
+                Book the slot. Triage the fault. File the paperwork.
               </h1>
               <p className="mt-4 max-w-xl text-base text-muted">
-                SlotFlow runs the whole loop for a repair shop: pick a slot,
-                describe the fault, get a confirmation, and watch the automation
-                events fire.
+                Pick a time, describe the problem, and watch the confirmation
+                and automation events fire.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link

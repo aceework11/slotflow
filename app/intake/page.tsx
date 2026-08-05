@@ -2,7 +2,7 @@ import { SiteHeader, SiteFooter, Page } from "@/components/shell";
 import { IntakePanel } from "@/components/intake-panel";
 
 export const metadata = {
-  title: "AI intake — SlotFlow",
+  title: "AI intake · SlotFlow",
 };
 
 export default function IntakePage() {
