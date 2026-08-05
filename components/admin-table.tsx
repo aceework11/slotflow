@@ -34,6 +34,7 @@ export function AdminTable({ bookings }: { bookings: Booking[] }) {
   const [serviceId, setServiceId] = React.useState<string>("all");
   const [page, setPage] = React.useState(0);
   const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
 
   const filtered = React.useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -54,13 +55,30 @@ export function AdminTable({ bookings }: { bookings: Booking[] }) {
 
   async function cancel(booking: Booking) {
     setBusyId(booking.id);
+    setActionError(null);
     try {
-      await fetch(`/api/bookings/${booking.id}/status`, {
+      const res = await fetch(`/api/bookings/${booking.id}/status`, {
         method: "POST",
+        signal: AbortSignal.timeout(15_000),
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ status: "cancelled" }),
       });
+
+      // Refreshing on a failed request repaints the same row still marked
+      // confirmed and tells the operator nothing. Say what happened.
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setActionError(
+          data.error ?? `Could not cancel ${booking.ref}. Please try again.`,
+        );
+        return;
+      }
+
       router.refresh();
+    } catch {
+      setActionError(
+        `Could not reach the server to cancel ${booking.ref}. Check your connection.`,
+      );
     } finally {
       setBusyId(null);
     }
@@ -115,6 +133,15 @@ export function AdminTable({ bookings }: { bookings: Booking[] }) {
           {filtered.length} of {bookings.length}
         </span>
       </div>
+
+      {actionError && (
+        <p
+          role="alert"
+          className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-text"
+        >
+          {actionError}
+        </p>
+      )}
 
       {rows.length === 0 ? (
         <EmptyState

@@ -5,7 +5,7 @@ import type {
   ServiceId,
 } from "./types";
 import { getService } from "./services";
-import { blocksSlot, overlaps } from "./availability";
+import { blocksSlot, overlaps, slotsForDay } from "./availability";
 import { eventLog } from "./events";
 import { getState } from "./store";
 import { SEED_REF_COUNT } from "./seed";
@@ -39,6 +39,19 @@ export class SlotConflictError extends Error {
   constructor(public readonly startsAt: string) {
     super("That slot was taken while you were filling in the form.");
     this.name = "SlotConflictError";
+  }
+}
+
+/**
+ * Thrown when the requested time is not a slot this shop would ever offer:
+ * a closed day, off the 30 minute grid, in the past, or overrunning close.
+ * Distinct from SlotConflictError because retrying will not help.
+ * Surfaced as HTTP 422.
+ */
+export class UnavailableSlotError extends Error {
+  constructor(public readonly startsAt: string) {
+    super("That time is not bookable.");
+    this.name = "UnavailableSlotError";
   }
 }
 
@@ -87,13 +100,35 @@ class InMemoryBookingRepository implements BookingRepository {
     const service = getService(input.serviceId);
     const endsAt = addMinutes(input.startsAt, service.duration);
 
-    // Conflict check happens here, not in the route handler, so every
-    // caller gets it. Two people submitting the same slot cannot both win.
-    const clash = state.bookings
-      .filter(blocksSlot)
-      .some((b) => overlaps(input.startsAt, endsAt, b.startsAt, b.endsAt));
+    // The whole availability rule set is enforced here, not in the route
+    // handler and emphatically not in the form. Asking the availability
+    // engine whether it would have offered this exact slot covers all of
+    // it at once: shop open that day, on the 30 minute grid, not in the
+    // past, finishes before closing, and free of any live booking.
+    //
+    // Checking only for overlap would let a direct POST book 03:00 on a
+    // Sunday in 2020. The browser never offers that; a curl does.
+    const slot = slotsForDay(
+      dayKey(input.startsAt),
+      input.serviceId,
+      state.bookings,
+    ).find((s) => s.startsAt === input.startsAt);
 
-    if (clash) throw new SlotConflictError(input.startsAt);
+    // No grid position at all: closed day, or off the 30 minute grid.
+    if (!slot) throw new UnavailableSlotError(input.startsAt);
+
+    if (!slot.available) {
+      // Unavailable for two very different reasons. Only an actual clash
+      // with a live booking is a 409 worth retrying elsewhere; in the past
+      // or overrunning close is a 422 that retrying will never fix.
+      const clash = state.bookings
+        .filter(blocksSlot)
+        .some((b) => overlaps(input.startsAt, endsAt, b.startsAt, b.endsAt));
+
+      throw clash
+        ? new SlotConflictError(input.startsAt)
+        : new UnavailableSlotError(input.startsAt);
+    }
 
     state.sequence += 1;
     const booking: Booking = {
@@ -140,13 +175,35 @@ class InMemoryBookingRepository implements BookingRepository {
     if (!booking) throw new NotFoundError("Booking");
 
     const was = booking.status;
-    booking.status = status;
+    if (was === status) return booking;
 
-    if (status === "cancelled" && was !== "cancelled") {
+    // Moving back to a live status re-occupies the slot, so it has to pass
+    // the same conflict check a new booking would. Without this, cancelling
+    // and then un-cancelling lets two live bookings share one slot.
+    if (blocksSlot({ ...booking, status }) && !blocksSlot(booking)) {
+      const clash = getState()
+        .bookings.filter((b) => b.id !== booking.id)
+        .filter(blocksSlot)
+        .some((b) =>
+          overlaps(booking.startsAt, booking.endsAt, b.startsAt, b.endsAt),
+        );
+      if (clash) throw new SlotConflictError(booking.startsAt);
+    }
+
+    const heldBefore = blocksSlot(booking);
+    booking.status = status;
+    const holdsNow = blocksSlot(booking);
+
+    if (status === "cancelled") {
       eventLog.emit("booking.cancelled", booking, { previousStatus: was });
-      // Cancelling frees the slot, so downstream automation can offer it
-      // to the waitlist. Blueprint 01 consumes exactly this event.
+    }
+
+    // Any transition that stops the booking holding its slot releases it,
+    // which includes no_show. A no-show is the case where reselling the
+    // slot matters most, so emitting only on cancel missed the real one.
+    if (heldBefore && !holdsNow) {
       eventLog.emit("slot.released", booking, {
+        previousStatus: was,
         releasedSlot: { startsAt: booking.startsAt, endsAt: booking.endsAt },
       });
     }

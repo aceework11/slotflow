@@ -69,7 +69,11 @@ export async function extractIntake(message: string): Promise<IntakeResult> {
   }
 
   try {
-    const client = new Anthropic();
+    // The SDK defaults to a 600 second timeout with 2 retries, which would
+    // hold a route handler open for up to half an hour. A customer waiting
+    // on an intake form needs an answer or a fallback in seconds, and the
+    // rule extractor is always standing by.
+    const client = new Anthropic({ timeout: 15_000, maxRetries: 1 });
 
     const response = await client.messages.parse({
       model: MODEL,
@@ -120,31 +124,50 @@ interface Rule {
  * rule weight to that service; the highest total wins, and the margin between
  * first and second place becomes the confidence score.
  */
+/**
+ * Terms are base forms. Matching is word-bounded with a small suffix group,
+ * so "leak" covers leaks, leaking, and leaked from one entry.
+ *
+ * Two rules matter when editing these lists:
+ *  1. No two terms in the same rule may match the same text, or that text
+ *     scores twice and the confidence becomes a spelling accident.
+ *  2. Never rely on bare substring containment. "sometime" inside
+ *     "sometimes" once classified a warm fridge as no-rush.
+ */
+const SUFFIX = "(?:s|es|ing|ed)?";
+
+function hasTerm(text: string, term: string): boolean {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escaped}${SUFFIX}\\b`).test(text);
+}
+
 const RULES: Rule[] = [
   {
     serviceId: "installation",
     weight: 3,
-    terms: ["install", "plumb", "hook up", "hooked up", "bought a new", "new machine", "delivered", "fit a new", "fitting", "old one has to go", "take the old", "replace the old", "swap the old"],
+    terms: ["install", "plumb", "hook up", "hooked up", "bought a new", "new machine", "deliver", "fit a new", "old one has to go", "take the old", "replace the old", "swap the old"],
   },
   {
     serviceId: "maintenance",
     weight: 3,
-    terms: ["service", "servicing", "maintenance", "tune up", "clean", "descale", "annual", "yearly", "check up"],
+    terms: ["service", "maintenance", "tune up", "clean", "descale", "annual", "yearly", "check up"],
   },
   {
     serviceId: "repair",
     weight: 2,
-    terms: ["leak", "leaking", "broken", "not draining", "won't drain", "wont drain", "not spinning", "noise", "banging", "burning", "smell", "cracked", "torn", "seal", "will not latch", "stuck"],
+    terms: ["leak", "broken", "not draining", "won't drain", "wont drain", "not spinning", "noise", "bang", "burn", "smell", "crack", "torn", "seal", "will not latch", "stuck"],
   },
   {
     serviceId: "diagnostic",
     weight: 2,
-    terms: ["not sure", "unsure", "no idea", "sometimes", "intermittent", "error code", "keeps", "strange", "weird", "cuts out", "why"],
+    terms: ["not sure", "unsure", "no idea", "sometimes", "intermittent", "error code", "keep", "strange", "weird", "cuts out", "why"],
   },
 ];
 
-const HIGH_URGENCY = ["urgent", "asap", "emergency", "flooding", "water everywhere", "spoiling", "spoiled", "smoke", "burning", "sparks", "today"];
-const LOW_URGENCY = ["whenever", "no rush", "sometime", "next month", "not urgent"];
+const HIGH_URGENCY = ["urgent", "asap", "emergency", "flood", "water everywhere", "spoil", "smoke", "burning", "spark", "today"];
+// "sometime" is deliberately absent: it matches inside "sometimes", which is
+// a diagnostic signal about intermittency, not a statement about urgency.
+const LOW_URGENCY = ["whenever", "no rush", "no hurry", "next month", "not urgent"];
 
 export function extractWithRules(message: string): IntakeResult {
   const text = message.toLowerCase();
@@ -152,7 +175,7 @@ export function extractWithRules(message: string): IntakeResult {
   const scores = new Map<ServiceId, number>();
   for (const rule of RULES) {
     for (const term of rule.terms) {
-      if (text.includes(term)) {
+      if (hasTerm(text, term)) {
         scores.set(rule.serviceId, (scores.get(rule.serviceId) ?? 0) + rule.weight);
       }
     }
@@ -169,9 +192,9 @@ export function extractWithRules(message: string): IntakeResult {
     ? clamp(0.45 + (top[1] - (runnerUp?.[1] ?? 0)) * 0.12)
     : 0.3;
 
-  const urgency: Urgency = HIGH_URGENCY.some((t) => text.includes(t))
+  const urgency: Urgency = HIGH_URGENCY.some((t) => hasTerm(text, t))
     ? "high"
-    : LOW_URGENCY.some((t) => text.includes(t))
+    : LOW_URGENCY.some((t) => hasTerm(text, t))
       ? "low"
       : "normal";
 
@@ -201,7 +224,14 @@ export function extractWithRules(message: string): IntakeResult {
 }
 
 function firstClause(message: string): string {
-  const clause = message.split(/[.,;\n]/)[0]?.trim() ?? message.trim();
+  // A message opening with punctuation splits to an empty first clause, so
+  // fall through to the first clause that actually has words in it.
+  const clause =
+    message
+      .split(/[.,;\n]/)
+      .map((part) => part.trim())
+      .find((part) => part.length > 0) ?? message.trim();
+
   const short = clause.length > 90 ? `${clause.slice(0, 87).trimEnd()}...` : clause;
   return short.charAt(0).toLowerCase() + short.slice(1);
 }

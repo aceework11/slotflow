@@ -78,7 +78,11 @@ export function BookingFlow({
   React.useEffect(() => {
     let cancelled = false;
 
-    fetch(`/api/slots?day=${day}&serviceId=${serviceId}`)
+    // Without a timeout a hung request never rejects, the error state never
+    // fires, and the skeleton spins forever.
+    fetch(`/api/slots?day=${day}&serviceId=${serviceId}`, {
+      signal: AbortSignal.timeout(15_000),
+    })
       .then(async (res) => {
         if (!res.ok) throw new Error("Availability lookup failed");
         return res.json();
@@ -112,6 +116,7 @@ export function BookingFlow({
     try {
       const res = await fetch("/api/bookings", {
         method: "POST",
+        signal: AbortSignal.timeout(20_000),
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           serviceId,

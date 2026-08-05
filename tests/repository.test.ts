@@ -1,13 +1,29 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { bookings, SlotConflictError, NotFoundError } from "@/lib/repository";
+import {
+  bookings,
+  SlotConflictError,
+  NotFoundError,
+  UnavailableSlotError,
+} from "@/lib/repository";
 import { eventLog } from "@/lib/events";
 import { resetState } from "@/lib/store";
+import { isOpenOn } from "@/lib/availability";
 import { relativeDay } from "@/lib/utils";
 import type { NewBooking } from "@/lib/types";
 
-/** Far enough ahead that seed data never collides with the test slot. */
-const DAY = relativeDay(9);
+/**
+ * Far enough ahead that seed data never collides, and forced onto a day the
+ * shop is actually open. Picking a fixed offset lands on a Sunday one week
+ * in seven, which would fail for the right reason at the wrong time.
+ */
+const DAY = (() => {
+  for (let offset = 9; offset < 20; offset += 1) {
+    const day = relativeDay(offset);
+    if (isOpenOn(day)) return day;
+  }
+  throw new Error("No open day found in the next 20 days");
+})();
 
 function input(over: Partial<NewBooking> = {}): NewBooking {
   return {
@@ -44,10 +60,53 @@ describe("create", () => {
     ).rejects.toBeInstanceOf(SlotConflictError);
   });
 
-  it("allows a booking that starts exactly when the previous one ends", async () => {
+  it("allows the next grid slot after a booking ends", async () => {
     await bookings.create(input()); // 11:00 to 11:45
-    const next = await bookings.create(input({ startsAt: `${DAY}T11:45:00.000Z` }));
+    const next = await bookings.create(input({ startsAt: `${DAY}T12:00:00.000Z` }));
     expect(next.status).toBe("confirmed");
+  });
+
+  // The availability rules must hold against a direct API call, not only
+  // against the grid the browser paints. Each of these was accepted before
+  // create() started asking the availability engine.
+  it("rejects a time outside shop hours", async () => {
+    await expect(
+      bookings.create(input({ startsAt: `${DAY}T03:00:00.000Z` })),
+    ).rejects.toBeInstanceOf(UnavailableSlotError);
+  });
+
+  it("rejects a date in the past", async () => {
+    await expect(
+      bookings.create(input({ startsAt: "2020-01-01T09:00:00.000Z" })),
+    ).rejects.toBeInstanceOf(UnavailableSlotError);
+  });
+
+  it("rejects a day the shop is closed", async () => {
+    const sunday = (() => {
+      for (let offset = 1; offset < 10; offset += 1) {
+        const day = relativeDay(offset);
+        if (!isOpenOn(day)) return day;
+      }
+      throw new Error("No closed day found");
+    })();
+
+    await expect(
+      bookings.create(input({ startsAt: `${sunday}T10:00:00.000Z` })),
+    ).rejects.toBeInstanceOf(UnavailableSlotError);
+  });
+
+  it("rejects a booking that would overrun closing", async () => {
+    await expect(
+      bookings.create(
+        input({ serviceId: "installation", startsAt: `${DAY}T16:30:00.000Z` }),
+      ),
+    ).rejects.toBeInstanceOf(UnavailableSlotError);
+  });
+
+  it("rejects a start time off the 30 minute grid", async () => {
+    await expect(
+      bookings.create(input({ startsAt: `${DAY}T09:07:00.000Z` })),
+    ).rejects.toBeInstanceOf(UnavailableSlotError);
   });
 
   it("emits three automation events per booking", async () => {
@@ -108,6 +167,30 @@ describe("setStatus", () => {
     await expect(bookings.setStatus("bk_missing", "completed")).rejects.toBeInstanceOf(
       NotFoundError,
     );
+  });
+
+  it("releases the slot on a no show, not only on a cancel", async () => {
+    const booking = await bookings.create(input());
+    await bookings.setStatus(booking.id, "no_show");
+
+    // A no-show is the case where reselling the slot matters most, so it
+    // has to emit the same release event a cancellation does.
+    const released = eventLog.list().filter((e) => e.type === "slot.released");
+    expect(released).toHaveLength(1);
+
+    const replacement = await bookings.create(input({ customerName: "Sam Reyes" }));
+    expect(replacement.status).toBe("confirmed");
+  });
+
+  it("refuses to un-cancel a booking whose slot was taken", async () => {
+    const first = await bookings.create(input({ customerName: "First" }));
+    await bookings.setStatus(first.id, "cancelled");
+    await bookings.create(input({ customerName: "Second" }));
+
+    // Reinstating would put two live bookings on one slot.
+    await expect(
+      bookings.setStatus(first.id, "confirmed"),
+    ).rejects.toBeInstanceOf(SlotConflictError);
   });
 });
 

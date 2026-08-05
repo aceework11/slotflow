@@ -1,13 +1,18 @@
 import { NextResponse } from "next/server";
 
-import { bookings, NotFoundError } from "@/lib/repository";
+import { bookings, NotFoundError, SlotConflictError } from "@/lib/repository";
 import { statusChangeSchema, fieldErrors } from "@/lib/schema";
+import { isTrustedOrigin } from "@/lib/origin";
 
 /** Next 16 delivers route params as a Promise. */
 export async function POST(
   request: Request,
   ctx: { params: Promise<{ id: string }> },
 ) {
+  if (!isTrustedOrigin(request)) {
+    return NextResponse.json({ error: "Cross-origin request refused." }, { status: 403 });
+  }
+
   const { id } = await ctx.params;
 
   let body: unknown;
@@ -31,6 +36,10 @@ export async function POST(
   } catch (error) {
     if (error instanceof NotFoundError) {
       return NextResponse.json({ error: error.message }, { status: 404 });
+    }
+    // Reinstating a cancelled booking whose slot was taken in the meantime.
+    if (error instanceof SlotConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
     }
     console.error("Status change failed", error);
     return NextResponse.json(

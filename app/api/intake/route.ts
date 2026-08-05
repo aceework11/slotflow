@@ -2,8 +2,22 @@ import { NextResponse } from "next/server";
 
 import { extractIntake } from "@/lib/intake";
 import { intakeRequestSchema, fieldErrors } from "@/lib/schema";
+import { clientKey, rateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  // This route spends money on every call and requires no authentication,
+  // so the cap comes before the body is even read.
+  const limit = rateLimit(`intake:${clientKey(request)}`);
+  if (!limit.ok) {
+    return NextResponse.json(
+      { error: "That is a lot of requests. Give it a minute and try again." },
+      {
+        status: 429,
+        headers: { "retry-after": String(limit.retryAfterSeconds) },
+      },
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

@@ -1,11 +1,20 @@
 import { NextResponse } from "next/server";
 
-import { bookings, SlotConflictError } from "@/lib/repository";
+import {
+  bookings,
+  SlotConflictError,
+  UnavailableSlotError,
+} from "@/lib/repository";
 import { nextAvailable } from "@/lib/availability";
 import { newBookingSchema, fieldErrors } from "@/lib/schema";
+import { isTrustedOrigin } from "@/lib/origin";
 import { dayKey } from "@/lib/utils";
 
 export async function POST(request: Request) {
+  if (!isTrustedOrigin(request)) {
+    return NextResponse.json({ error: "Cross-origin request refused." }, { status: 403 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -25,6 +34,13 @@ export async function POST(request: Request) {
     const booking = await bookings.create(parsed.data);
     return NextResponse.json({ booking }, { status: 201 });
   } catch (error) {
+    // Not a slot this shop would ever offer: closed day, off grid, in the
+    // past, or overrunning close. Retrying the same time never helps, so
+    // this is 422 rather than 409.
+    if (error instanceof UnavailableSlotError) {
+      return NextResponse.json({ error: error.message }, { status: 422 });
+    }
+
     if (error instanceof SlotConflictError) {
       // Offer the next free slot rather than sending the customer back to an
       // empty grid to work it out themselves.

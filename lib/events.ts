@@ -44,6 +44,36 @@ export function webhookPayload(
   };
 }
 
+const DELIVERY_TIMEOUT_MS = 5_000;
+
+/**
+ * Fire and forget, deliberately. The customer's booking must not fail
+ * because a downstream automation endpoint is slow, so delivery runs
+ * outside the request path and writes its real outcome back to the event
+ * when it settles.
+ *
+ * The status starts at "queued" and only becomes "delivered" if a 2xx
+ * actually came back. Nothing here reports success it did not observe.
+ */
+async function deliver(event: AutomationEvent, target: string): Promise<void> {
+  try {
+    const res = await fetch(target, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        // Lets the receiver drop a replay without inspecting the body.
+        "idempotency-key": event.id,
+      },
+      body: JSON.stringify(event.payload),
+      signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
+    });
+    event.status = res.ok ? "delivered" : "failed";
+  } catch {
+    // Timeout, DNS failure, connection refused. All the same outcome here.
+    event.status = "failed";
+  }
+}
+
 class InMemoryEventLog implements EventLog {
   list(limit = 50): AutomationEvent[] {
     return getState()
@@ -58,20 +88,24 @@ class InMemoryEventLog implements EventLog {
     extra: Record<string, unknown> = {},
   ): AutomationEvent {
     const state = getState();
-    state.sequence += 1;
+    state.eventSequence += 1;
 
     const event: AutomationEvent = {
-      id: `ev_${state.sequence}_${type.replace(".", "_")}`,
+      id: `ev_${state.eventSequence}_${type.replace(".", "_")}`,
       type,
       at: new Date().toISOString(),
       bookingRef: booking.ref,
-      // Without a configured webhook target the delivery is queued, not
-      // claimed as delivered. Honest status beats a green tick that lies.
-      status: process.env.WEBHOOK_URL ? "delivered" : "queued",
+      status: "queued",
       payload: webhookPayload(type, booking, extra),
     };
 
     state.events.push(event);
+
+    const target = process.env.WEBHOOK_URL;
+    if (target) {
+      void deliver(event, target);
+    }
+
     return event;
   }
 }

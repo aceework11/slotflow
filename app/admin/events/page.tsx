@@ -35,11 +35,14 @@ export default function EventsPage() {
             <Radio className="size-4 shrink-0 text-accent-line" aria-hidden />
             <p className="text-sm text-text">
               {target
-                ? "WEBHOOK_URL is set, so events are marked delivered."
-                : "No WEBHOOK_URL is set, so events are marked queued rather than claiming a delivery that never happened."}
+                ? "WEBHOOK_URL is set. Each event is POSTed once, and the badge shows the real result: delivered on a 2xx, failed on anything else."
+                : "No WEBHOOK_URL is set, so events stay queued. Nothing here claims a delivery that did not happen."}
             </p>
+            {/* The configured value is never rendered. This page has no auth,
+                and an n8n production webhook URL is bearer-grade: possession
+                is invocation. */}
             <code className="ml-auto font-mono text-xs text-muted">
-              POST {target ?? "$WEBHOOK_URL"}
+              POST $WEBHOOK_URL
             </code>
           </Card>
 

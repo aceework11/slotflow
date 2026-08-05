@@ -75,7 +75,45 @@ describe("time preference", () => {
   });
 });
 
+describe("word boundaries", () => {
+  // Bare substring matching made confidence a function of spelling: "leaking"
+  // contained both "leak" and "leaking", scoring twice for one signal.
+  it("scores a stem and its inflections identically", () => {
+    const a = extractWithRules("The dishwasher leaks onto the floor.");
+    const b = extractWithRules("The dishwasher is leaking onto the floor.");
+    expect(a.suggestedServiceId).toBe("repair");
+    expect(b.suggestedServiceId).toBe("repair");
+    expect(a.confidence).toBe(b.confidence);
+  });
+
+  it("does not read 'sometimes' as a low urgency signal", () => {
+    const result = extractWithRules(
+      "The fridge sometimes cuts out and the food is warm.",
+    );
+    // "sometime" is a substring of "sometimes" but says nothing about rush.
+    expect(result.urgency).not.toBe("low");
+    expect(result.suggestedServiceId).toBe("diagnostic");
+  });
+
+  it("still reads a genuine low urgency phrase", () => {
+    expect(extractWithRules("The dryer squeaks, no rush.").urgency).toBe("low");
+  });
+
+  it("does not match a term inside an unrelated word", () => {
+    // "seal" must not fire on "sealant aisle" style near-misses, and a bare
+    // "am" must never read as a morning preference.
+    expect(extractWithRules("I am not sure what is wrong.").timePreference).toBe(
+      "any",
+    );
+  });
+});
+
 describe("output shape", () => {
+  it("returns a usable issue when the message opens with punctuation", () => {
+    const result = extractWithRules(". my dishwasher is leaking everywhere");
+    expect(result.issue.length).toBeGreaterThan(0);
+  });
+
   it("always reports the rules source and a bounded confidence", () => {
     const result = extractWithRules("Dishwasher is leaking badly.");
     expect(result.source).toBe("rules");

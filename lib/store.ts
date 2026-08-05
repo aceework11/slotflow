@@ -12,7 +12,9 @@ import { buildSeedBookings } from "./seed";
 export interface StoreState {
   bookings: Booking[];
   events: AutomationEvent[];
+  /** Booking references. Separate from events so refs stay consecutive. */
   sequence: number;
+  eventSequence: number;
 }
 
 const KEY = Symbol.for("slotflow.store");
@@ -24,6 +26,7 @@ function createState(): StoreState {
     bookings: buildSeedBookings(),
     events: [],
     sequence: 0,
+    eventSequence: 0,
   };
 }
 
