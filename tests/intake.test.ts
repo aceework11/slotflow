@@ -100,7 +100,7 @@ describe("word boundaries", () => {
   });
 
   it("does not match a term inside an unrelated word", () => {
-    // "seal" must not fire on "sealant aisle" style near-misses, and a bare
+    // "seal" must not fire on "sealant aisle" style false positives, and a bare
     // "am" must never read as a morning preference.
     expect(extractWithRules("I am not sure what is wrong.").timePreference).toBe(
       "any",
