@@ -1,0 +1,220 @@
+@import "tailwindcss";
+
+/* Class-based dark mode for Tailwind v4. The toggle stamps .dark on <html>. */
+@custom-variant dark (&:is(.dark *));
+
+/* ---------------------------------------------------------------
+   DESIGN TOKENS — the only source of visual values in this app.
+   Direction: deep green surfaces, bone text, one saturated amber
+   accent. Dials 4 / 3 / 7 (variance / motion / density).
+   Raw values live in :root and .dark; @theme inline maps them to
+   Tailwind utilities. Keeping the raw values out of @theme is what
+   lets dark mode actually override them.
+   --------------------------------------------------------------- */
+
+:root {
+  /* Forest scale */
+  --forest-950: #08150f;
+  --forest-900: #0c2118;
+  --forest-800: #123021;
+  --forest-700: #17422d;
+  --forest-600: #1d5539;
+  --forest-500: #2a7150;
+  --forest-400: #4a9b72;
+  --forest-300: #7cbf9c;
+  --forest-200: #b0dcc3;
+  --forest-100: #d9eee2;
+  --forest-50: #eff7f2;
+
+  /* Bone scale — warm, never pure white */
+  --bone-50: #faf8f2;
+  --bone-100: #f4f1e8;
+  --bone-200: #e8e3d5;
+  --bone-300: #d5cfbd;
+
+  /* The one accent. Nothing else competes with it. */
+  --amber: #f5a524;
+  --amber-hover: #d98e0b;
+  --amber-soft: #fdf0d5;
+
+  /* Semantic states. States, not accents. */
+  --danger: #b3282d;
+  --danger-soft: #fbe9ea;
+  --success: #1d5539;
+  --success-soft: #d9eee2;
+
+  /* LIGHT MODE assignments */
+  --bg: var(--bone-100);
+  --surface: var(--bone-50);
+  --surface-raised: #ffffff;
+  --border: var(--bone-300);
+  --border-strong: #a8a08c;
+  --text: var(--forest-900);
+  --text-muted: #405148;
+  --text-subtle: #5c6d63;
+  --accent: var(--amber);
+  --accent-hover: var(--amber-hover);
+  --accent-fg: var(--forest-950);
+  --accent-soft: var(--amber-soft);
+  --accent-line: #9a6b06;
+  --ring: var(--forest-600);
+
+  /* One radius system */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+}
+
+.dark {
+  --bg: var(--forest-950);
+  --surface: var(--forest-900);
+  --surface-raised: var(--forest-800);
+  --border: #1d3728;
+  --border-strong: #315443;
+  --text: var(--bone-100);
+  --text-muted: #a7bcaf;
+  --text-subtle: #89a094;
+  --accent: var(--amber);
+  --accent-hover: #ffbe52;
+  --accent-fg: var(--forest-950);
+  --accent-soft: #33280f;
+  --accent-line: var(--amber);
+  --ring: var(--amber);
+  --danger: #f28288;
+  --danger-soft: #3a1c1e;
+  --success: var(--forest-300);
+  --success-soft: #12291d;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--surface-raised);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-subtle: var(--text-subtle);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-line: var(--accent-line);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-ring: var(--ring);
+
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+}
+
+@layer base {
+  html {
+    background-color: var(--bg);
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Visible focus on every interactive element. Accessibility floor. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+
+  ::selection {
+    background-color: var(--accent);
+    color: var(--accent-fg);
+  }
+}
+
+@layer utilities {
+  /* Numbers that get compared vertically must not shift width. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* MOTION_INTENSITY 3: feedback only, and always opt-out-able. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Skeleton shimmer. Purpose: signals content is arriving, not stalled. */
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--surface-raised);
+  border-radius: var(--radius-md);
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--text) 7%, transparent),
+    transparent
+  );
+  animation: shimmer 1.6s infinite;
+}
+
+/* Spinner for pending async actions. Purpose: React Immediately. */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 0.7s linear infinite;
+}
+
+/* Print stylesheet: documents render as paper, no app chrome. */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+}

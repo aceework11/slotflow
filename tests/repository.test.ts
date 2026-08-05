@@ -1,0 +1,142 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { bookings, SlotConflictError, NotFoundError } from "@/lib/repository";
+import { eventLog } from "@/lib/events";
+import { resetState } from "@/lib/store";
+import { relativeDay } from "@/lib/utils";
+import type { NewBooking } from "@/lib/types";
+
+/** Far enough ahead that seed data never collides with the test slot. */
+const DAY = relativeDay(9);
+
+function input(over: Partial<NewBooking> = {}): NewBooking {
+  return {
+    serviceId: "diagnostic",
+    customerName: "Ada Okafor",
+    customerEmail: "ada@example.com",
+    customerPhone: "+44 7700 900123",
+    notes: "Oven is not heating.",
+    urgency: "normal",
+    startsAt: `${DAY}T11:00:00.000Z`,
+    ...over,
+  };
+}
+
+beforeEach(() => resetState());
+
+describe("create", () => {
+  it("assigns a reference and confirms the booking", async () => {
+    const booking = await bookings.create(input());
+    expect(booking.status).toBe("confirmed");
+    expect(booking.ref).toMatch(/^NG-\d{4}$/);
+    expect(booking.endsAt).toBe(`${DAY}T11:45:00.000Z`); // 45 minute diagnostic
+  });
+
+  it("rejects a second booking in the same slot", async () => {
+    await bookings.create(input());
+    await expect(bookings.create(input())).rejects.toBeInstanceOf(SlotConflictError);
+  });
+
+  it("rejects an overlapping booking that starts partway through", async () => {
+    await bookings.create(input({ serviceId: "repair" })); // 90 minutes
+    await expect(
+      bookings.create(input({ startsAt: `${DAY}T12:00:00.000Z` })),
+    ).rejects.toBeInstanceOf(SlotConflictError);
+  });
+
+  it("allows a booking that starts exactly when the previous one ends", async () => {
+    await bookings.create(input()); // 11:00 to 11:45
+    const next = await bookings.create(input({ startsAt: `${DAY}T11:45:00.000Z` }));
+    expect(next.status).toBe("confirmed");
+  });
+
+  it("emits three automation events per booking", async () => {
+    const booking = await bookings.create(input());
+    const types = eventLog
+      .list()
+      .filter((e) => e.bookingRef === booking.ref)
+      .map((e) => e.type);
+
+    expect(types).toContain("booking.created");
+    expect(types).toContain("document.generated");
+    expect(types).toContain("reminder.queued");
+  });
+
+  it("puts a postable webhook body on the created event", async () => {
+    const booking = await bookings.create(input());
+    const event = eventLog.list().find((e) => e.type === "booking.created")!;
+    const payload = event.payload as {
+      event: string;
+      booking: { ref: string; customer: { email: string } };
+    };
+
+    expect(payload.event).toBe("booking.created");
+    expect(payload.booking.ref).toBe(booking.ref);
+    expect(payload.booking.customer.email).toBe("ada@example.com");
+  });
+});
+
+describe("setStatus", () => {
+  it("frees the slot when a booking is cancelled", async () => {
+    const booking = await bookings.create(input());
+    await bookings.setStatus(booking.id, "cancelled");
+
+    // The same slot is now bookable again.
+    const replacement = await bookings.create(input({ customerName: "Sam Reyes" }));
+    expect(replacement.status).toBe("confirmed");
+  });
+
+  it("emits a slot.released event on cancellation", async () => {
+    const booking = await bookings.create(input());
+    await bookings.setStatus(booking.id, "cancelled");
+
+    const types = eventLog.list().map((e) => e.type);
+    expect(types).toContain("booking.cancelled");
+    expect(types).toContain("slot.released");
+  });
+
+  it("does not re-emit when cancelling twice", async () => {
+    const booking = await bookings.create(input());
+    await bookings.setStatus(booking.id, "cancelled");
+    await bookings.setStatus(booking.id, "cancelled");
+
+    const released = eventLog.list().filter((e) => e.type === "slot.released");
+    expect(released).toHaveLength(1);
+  });
+
+  it("throws for an unknown id", async () => {
+    await expect(bookings.setStatus("bk_missing", "completed")).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+  });
+});
+
+describe("list", () => {
+  it("filters by status, service, and free text together", async () => {
+    await bookings.create(input({ customerName: "Ada Okafor" }));
+
+    const byName = await bookings.list({ query: "ada" });
+    expect(byName).toHaveLength(1);
+
+    const wrongService = await bookings.list({
+      query: "ada",
+      serviceId: "installation",
+    });
+    expect(wrongService).toHaveLength(0);
+  });
+
+  it("looks a booking up by reference, case insensitively", async () => {
+    const booking = await bookings.create(input());
+    const found = await bookings.getByRef(booking.ref.toLowerCase());
+    expect(found?.id).toBe(booking.id);
+  });
+
+  it("returns bookings in chronological order", async () => {
+    await bookings.create(input({ startsAt: `${DAY}T14:00:00.000Z` }));
+    await bookings.create(input({ startsAt: `${DAY}T09:00:00.000Z` }));
+
+    const day = await bookings.forDay(DAY);
+    const times = day.map((b) => b.startsAt);
+    expect(times).toEqual([...times].sort());
+  });
+});
