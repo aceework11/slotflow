@@ -16,6 +16,39 @@ That is the whole setup. No database, no API key, no accounts. It runs.
 
 ---
 
+![Booking flow](docs/screenshots/02-booking.png)
+
+*Availability is computed, not hardcoded. Sunday is greyed out because the shop
+is closed, past slots are disabled, and the grid re-computes when you change
+service because a 90 minute repair does not fit where a 45 minute diagnostic
+would.*
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/03-intake.png" alt="AI intake"></td>
+<td width="50%"><img src="docs/screenshots/04-dashboard.png" alt="Admin dashboard"></td>
+</tr>
+<tr>
+<td><b>AI intake.</b> Free text in, structured fields out, with the matched
+service and a confidence score. Runs on Claude when a key is present and on a
+deterministic extractor when it is not.</td>
+<td><b>Admin dashboard.</b> Live stats, today's calendar, and a filterable
+table. Dark mode is a designed theme, not an inverted filter.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/05-events.png" alt="Automation events"></td>
+<td width="50%"><img src="docs/screenshots/06-invoice.png" alt="Generated invoice"></td>
+</tr>
+<tr>
+<td><b>Automation events.</b> The exact JSON body an outbound webhook POSTs.
+This is the handoff to n8n, shown rather than described.</td>
+<td><b>Generated documents.</b> Confirmation and invoice per booking, laid out
+for print with a dedicated stylesheet.</td>
+</tr>
+</table>
+
+---
+
 ## Why this app exists
 
 Most portfolio demos prove one thing. This one runs the full loop a real
